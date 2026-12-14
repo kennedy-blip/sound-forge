@@ -1,0 +1,61 @@
+name: Build and bundle Android APK
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Hard zero-TypeScript guard
+        shell: bash
+        run: |
+          DISALLOWED=$(find . -not -path "*/node_modules/*" -not -path "*/.git/*" -not -path "*/android/.gradle/*" -not -path "*/android/app/build/*" \( -name "*.ts" -o -name "*.tsx" -o -name "tsconfig.json" \))
+          if [ -n "$DISALLOWED" ]; then echo "$DISALLOWED"; exit 1; fi
+      - name: Install JavaScript dependencies
+        run: npm ci
+      - name: Run Python reference parity
+        run: python backend/test_parity.py
+      - name: Run JavaScript parity and source audit
+        run: npm run audit:ts && npm run test:parity:js
+      - name: Build web application
+        run: npm run build
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Add Android platform
+        run: npx cap add android
+      - name: Sync Capacitor
+        run: npx cap sync android
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease
+      - name: Package verified APK and web build
+        shell: bash
+        run: |
+          mkdir -p release/downloads
+          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$APK" ]; then echo "Release APK missing"; exit 1; fi
+          cp "$APK" release/downloads/sound-forge-1.0.0-build.67-unsigned.apk
+          sha256sum release/downloads/sound-forge-1.0.0-build.67-unsigned.apk > release/downloads/SHA256SUMS.txt
+          cp -R dist release/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sound-forge-build-67
+          path: release/
+          if-no-files-found: error
