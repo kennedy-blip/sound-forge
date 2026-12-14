@@ -25,7 +25,7 @@ jobs:
       - name: Hard zero-TypeScript guard
         shell: bash
         run: |
-          DISALLOWED=$(find . -not -path "*/node_modules/*" -not -path "*/.git/*" -not -path "*/android/.gradle/*" -not -path "*/android/app/build/*" \\( -name "*.ts" -o -name "*.tsx" -o -name "tsconfig.json" \\))
+          DISALLOWED=$(find . -type f | grep -E '\.(ts|tsx)$|(^|/)tsconfig\.json$' | grep -vE '(^|/)(node_modules|\.git|android/\.gradle|android/app/build)/' || true)
           if [ -n "$DISALLOWED" ]; then echo "$DISALLOWED"; exit 1; fi
       - name: Generate lockfile for fresh repository
         run: npm install --package-lock-only --ignore-scripts
