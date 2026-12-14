@@ -1,0 +1,10 @@
+{
+  "name": "SOUND-FORGE",
+  "short_name": "SoundForge",
+  "description": "Offline audio stem and spectrum studio",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080b12",
+  "theme_color": "#080b12",
+  "icons": []
+}
