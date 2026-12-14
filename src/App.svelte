@@ -5,6 +5,7 @@
   import { vault } from './lib/services/VaultStorage.js';
   import { encodePcm16Wav, downloadBlob } from './lib/audio/WavExporter.js';
   import { createSharePack } from './lib/services/SharePack.js';
+  import { createProjectArchive, readProjectArchive } from './lib/services/ProjectArchive.js';
   let engine = new AudioEngine();
   let audio = null;
   let playing = false;
@@ -81,6 +82,27 @@
   }
   function exportMaster() { try { if(!audio) throw new Error('No audio loaded.'); downloadBlob(encodePcm16Wav(audio), 'sound-forge-master.wav'); notice='Master WAV exported as PCM16.'; } catch(e) { notice='WAV export failed: '+e.message; } }
   async function exportShare() { try { const uri=await createSharePack({projectId:'sound-forge-session',name:'Forge Signal',durationSeconds:duration,assetName:'current-audio',mixer:{masterVolume:volume},tempo:100,pitch:0},[]); await navigator.clipboard.writeText(uri); notice='Edit-decision share pack copied. Source audio is not embedded.'; } catch(e) { notice='Share pack unavailable: '+e.message; } }
+  async function exportProject() {
+    try {
+      if (!audio) throw new Error('Load audio before exporting a project.');
+      const blob = await createProjectArchive({ name: sourceName, mixer: { masterVolume: volume }, tempo: 100, pitch: 0 }, audio);
+      downloadBlob(blob, 'sound-forge-project.zip');
+      notice = 'Portable project archive exported with source audio.';
+    } catch (e) { notice = 'Project archive failed: ' + e.message; }
+  }
+  async function importProject(e) {
+    const file = e.currentTarget.files?.[0]; if (!file) return;
+    try {
+      busy = true;
+      const result = await readProjectArchive(file, engine.context || new AudioContext());
+      audio = result.audio; duration = audio.duration; sourceName = result.manifest.project.name || file.name;
+      await engine.load(audio);
+      volume = result.manifest.project.mixer?.masterVolume ?? 0.8;
+      engine.setVolume(volume); position = 0; playing = false; mode = 'studio';
+      notice = 'Imported project archive · audio restored and ready.';
+    } catch (e) { notice = 'Project import failed: ' + e.message; }
+    finally { busy = false; e.currentTarget.value = ''; }
+  }
   function separate() { notice = 'DSP spectral separator is being added next. No stems have been fabricated.'; }
 </script>
 
@@ -101,7 +123,7 @@
     {:else if mode === 'spectrum'}
       <section class="panel"><p class="eyebrow">FREQUENCY ANALYSIS / 03</p><h2>Spectrum workspace.</h2><div class="spectrum-placeholder"><span>LIVE FFT · 2048 SAMPLE WINDOW</span><div>{#each spectrum as level,i}<i style={"height:" + Math.max(2,level*100) + "%"}></i>{/each}</div></div><p class="muted">Live frequency magnitudes are read from the Web Audio analyser while audio plays.</p></section>
     {:else}
-      <section class="panel"><p class="eyebrow">RENDER / DELIVERY / 04</p><h2>Export studio.</h2><p>Render the loaded source to a standard PCM WAV. Stem export stays unavailable until a genuine separation result exists.</p><div class="export-grid"><div><b>MASTER WAV</b><small>PCM 16-bit · current source</small><button class="button primary" onclick={exportMaster}>Export master WAV</button></div><div><b>STEM ARCHIVE</b><small>Available after real DSP separation</small><button class="button secondary" disabled title="Separate stems first">Export stems · unavailable</button></div><div><b>PROJECT PACK</b><small>Edit decisions · metadata only</small><button class="button secondary" onclick={exportShare}>Copy share pack</button></div></div></section>
+      <section class="panel"><p class="eyebrow">RENDER / DELIVERY / 04</p><h2>Export studio.</h2><p>Render the loaded source to a standard PCM WAV. Stem export stays unavailable until a genuine separation result exists.</p><div class="export-grid"><div><b>MASTER WAV</b><small>PCM 16-bit · current source</small><button class="button primary" onclick={exportMaster}>Export master WAV</button></div><div><b>STEM ARCHIVE</b><small>Available after real DSP separation</small><button class="button secondary" disabled title="Separate stems first">Export stems · unavailable</button></div><div><b>PROJECT PACK</b><small>Edit decisions · metadata only</small><button class="button secondary" onclick={exportShare}>Copy share pack</button></div><div><b>PORTABLE PROJECT</b><small>ZIP · manifest + full master audio</small><button class="button primary" onclick={exportProject} disabled={!audio}>Export project ZIP</button><label class="button secondary">Import project ZIP<input type="file" accept=".zip,application/zip" onchange={importProject} hidden></label></div></div></section>
     {/if}
     {#if savedProjects.length}<section class="saved-projects"><p class="eyebrow">LOCAL VAULT / SAVED SESSIONS</p>{#each savedProjects as project}<button class="button secondary" onclick={() => loadProject(project)} disabled={busy}>{project.name} · {new Date(project.updatedAt).toLocaleString()}</button>{/each}</section>{/if}<footer class="transport"><div class="transport-buttons"><button onclick={stop} aria-label="Stop">■</button><button class="transport-play" onclick={play} disabled={!audio}>{playing?'Ⅱ':'▶'}</button></div><div class="transport-time"><b>{new Date(position*1000).toISOString().slice(14,19)}</b><span> / {new Date(duration*1000).toISOString().slice(14,19)}</span></div><div class="transport-status">{notice}</div><span class="sample-rate">44.1 KHZ</span></footer>
   </main>
